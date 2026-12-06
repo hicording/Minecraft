@@ -3,6 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2e9e3f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="마크 재료">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
 <title>마크 재료 체크리스트</title>
 <style>
 :root{--bg:#f4f1ea;--card:#fff;--text:#2b2b2b;--muted:#777;--line:#d9d4c7;--green:#2e9e3f;--greenbg:#dff5e2;--btn:#6b5b45;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -14,15 +21,19 @@ h1{font-size:20px;margin:4px 0 12px}
 .banner.done{background:var(--greenbg);border-color:var(--green);color:var(--green)}
 .bar{height:8px;border-radius:4px;background:var(--line);margin-top:8px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--green);transition:.2s}
-form,.add{display:flex;gap:8px;margin-bottom:12px}
-input{font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);min-width:0}
+.add{display:flex;gap:8px;margin-bottom:12px}
+input[type=text],input[type=number]{font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);min-width:0}
 #name{flex:1}#need{width:70px}
 button{font-size:16px;border:0;border-radius:10px;background:var(--btn);color:#fff;padding:10px 14px;cursor:pointer}
 ul{list-style:none;margin:0;padding:0}
-li{display:flex;align-items:center;gap:8px;background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;transition:.2s}
+li{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px;transition:.2s}
 li.done{background:var(--greenbg);border-color:var(--green)}
-li.done .nm{color:var(--green);text-decoration:line-through}
+.top{display:flex;align-items:center;gap:10px}
 .nm{flex:1;font-weight:600;word-break:break-all}
+li.done .nm{color:var(--green);text-decoration:line-through}
+.thumb{width:48px;height:48px;border-radius:8px;object-fit:cover;border:2px solid var(--line);cursor:pointer;flex:none}
+li.done .thumb{border-color:var(--green)}
+.ctl{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
 .cnt{color:var(--muted);font-size:14px;min-width:52px;text-align:center}
 li.done .cnt{color:var(--green)}
 .sm{padding:6px 10px;background:var(--line);color:var(--text)}
@@ -30,47 +41,84 @@ li.done .sm{background:var(--green);color:#fff}
 .del{background:transparent;color:var(--muted);padding:6px}
 .empty{color:var(--muted);text-align:center;padding:24px}
 .clear{background:transparent;color:var(--muted);text-decoration:underline;padding:6px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:10;padding:16px}
+.overlay.on{display:flex}
+.overlay img{max-width:100%;max-height:70vh;border-radius:12px}
+.overlay .row{display:flex;gap:10px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:#333;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;display:none;z-index:20}
 </style>
 </head>
 <body>
 <h1>⛏️ 마크 재료 체크리스트</h1>
 <div class="banner" id="banner"><span id="msg"></span><div class="bar"><i id="fill"></i></div></div>
 <div class="add">
-  <input id="name" placeholder="재료 이름 (예: 철괴)" maxlength="30">
-  <input id="need" type="number" min="1" value="1" inputmode="numeric">
+  <input type="text" id="name" placeholder="재료 이름 (예: 철괴)" maxlength="30">
+  <input type="number" id="need" min="1" value="1" inputmode="numeric">
   <button id="addBtn">추가</button>
 </div>
 <ul id="list"></ul>
 <div style="text-align:center"><button class="clear" id="reset">전체 삭제</button></div>
+<input type="file" id="file" accept="image/*" style="display:none">
+<div class="overlay" id="ov"><img id="ovImg" alt=""><div class="row"><button id="ovDel">사진 삭제</button><button id="ovClose">닫기</button></div></div>
+<div class="toast" id="toast"></div>
 <script>
 var items=[];
 try{items=JSON.parse(localStorage.getItem("mc-items")||"[]")||[]}catch(e){items=[]}
-function save(){try{localStorage.setItem("mc-items",JSON.stringify(items))}catch(e){}}
+var pending=-1,viewing=-1;
+function toast(t){var e=document.getElementById("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(function(){e.style.display="none"},2500)}
+function save(){try{localStorage.setItem("mc-items",JSON.stringify(items));return true}catch(e){toast("저장 공간이 부족해요. 사진을 줄여 주세요.");return false}}
 function esc(s){return s.replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function render(){
   var list=document.getElementById("list");
   if(!items.length){list.innerHTML='<div class="empty">필요한 재료를 추가해 보세요</div>'}
   else list.innerHTML=items.map(function(it,i){
     var d=it.have>=it.need;
-    return '<li class="'+(d?'done':'')+'"><span class="nm">'+(d?'✅ ':'')+esc(it.name)+'</span>'+
-    '<button class="sm" data-a="dec" data-i="'+i+'">−</button><span class="cnt">'+it.have+' / '+it.need+'</span><button class="sm" data-a="inc" data-i="'+i+'">+</button>'+
-    '<button class="sm" data-a="all" data-i="'+i+'">다 구함</button><button class="del" data-a="del" data-i="'+i+'">✕</button></li>'}).join("");
+    return '<li class="'+(d?'done':'')+'"><div class="top">'+
+      (it.photo?'<img class="thumb" data-a="view" data-i="'+i+'" src="'+it.photo+'" alt="">':'')+
+      '<span class="nm">'+(d?'✅ ':'')+esc(it.name)+'</span><button class="del" data-a="del" data-i="'+i+'">✕</button></div>'+
+      '<div class="ctl"><button class="sm" data-a="dec" data-i="'+i+'">−</button><span class="cnt">'+it.have+' / '+it.need+'</span><button class="sm" data-a="inc" data-i="'+i+'">+</button>'+
+      '<button class="sm" data-a="all" data-i="'+i+'">다 구함</button><button class="sm" data-a="photo" data-i="'+i+'">📷 '+(it.photo?'변경':'사진')+'</button></div></li>'}).join("");
   var done=items.filter(function(x){return x.have>=x.need}).length;
   var all=items.length>0&&done===items.length;
-  var b=document.getElementById("banner");
-  b.className="banner"+(all?" done":"");
+  document.getElementById("banner").className="banner"+(all?" done":"");
   document.getElementById("msg").textContent=all?"🎉 재료를 모두 구했어요!":items.length?("구한 재료 "+done+" / "+items.length):"재료를 추가해 주세요";
   document.getElementById("fill").style.width=(items.length?done/items.length*100:0)+"%";
 }
 document.getElementById("list").addEventListener("click",function(e){
-  var t=e.target.closest("button");if(!t)return;
+  var t=e.target.closest("[data-a]");if(!t)return;
   var i=+t.dataset.i,it=items[i],a=t.dataset.a;
+  if(a==="photo"){pending=i;document.getElementById("file").click();return}
+  if(a==="view"){viewing=i;document.getElementById("ovImg").src=it.photo;document.getElementById("ov").className="overlay on";return}
   if(a==="inc")it.have=Math.min(it.need,it.have+1);
   else if(a==="dec")it.have=Math.max(0,it.have-1);
   else if(a==="all")it.have=it.need;
   else if(a==="del")items.splice(i,1);
   save();render();
 });
+document.getElementById("file").addEventListener("change",function(e){
+  var f=e.target.files&&e.target.files[0];e.target.value="";
+  if(!f||pending<0)return;
+  var idx=pending,r=new FileReader();
+  r.onload=function(){
+    var img=new Image();
+    img.onload=function(){
+      var max=600,s=Math.min(1,max/Math.max(img.width,img.height));
+      var c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      var prev=items[idx]&&items[idx].photo;
+      if(!items[idx])return;
+      items[idx].photo=c.toDataURL("image/jpeg",0.7);
+      if(!save()){items[idx].photo=prev}
+      render();
+    };
+    img.onerror=function(){toast("사진을 불러오지 못했어요")};
+    img.src=r.result;
+  };
+  r.readAsDataURL(f);
+});
+function closeOv(){document.getElementById("ov").className="overlay";viewing=-1}
+document.getElementById("ovClose").addEventListener("click",closeOv);
+document.getElementById("ovDel").addEventListener("click",function(){if(viewing>=0&&items[viewing]){delete items[viewing].photo;save();render()}closeOv()});
 function add(){
   var n=document.getElementById("name"),q=document.getElementById("need");
   var name=n.value.trim();if(!name)return;
@@ -84,6 +132,7 @@ document.getElementById("reset").addEventListener("click",function(){
   else{this.dataset.arm=1;this.textContent="한 번 더 누르면 모두 삭제돼요"}
 });
 render();
+if("serviceWorker" in navigator){window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}
 </script>
 </body>
 </html>
